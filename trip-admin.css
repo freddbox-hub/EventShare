@@ -1,0 +1,8 @@
+.es-admin-trip-status { display: inline-block; padding: .16rem .5rem; border-radius: .3rem; font-weight: 600; }
+.es-admin-trip-active { background: #e3f2ea; color: #184a32; }
+.es-admin-trip-archived { background: #e5e8ec; color: #343c45; }
+.es-admin-trip-cancelled { background: #f9e6d9; color: #753b17; }
+
+.es-admin-trip-help { max-width: 62rem; margin: .75rem 0 1rem; padding: .65rem .9rem; border: 1px solid #c3c4c7; background: #fff; }
+.es-admin-trip-help summary { cursor: pointer; font-weight: 600; }
+.es-admin-trip-help ol { margin-inline-start: 1.4em; }
