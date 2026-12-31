@@ -217,7 +217,7 @@ add_shortcode('eventshare_calendar', function () {
 add_action('wp_enqueue_scripts', function () {
     $post = get_queried_object();
     if (is_singular() && $post instanceof \WP_Post && has_shortcode($post->post_content, 'eventshare_calendar')) {
-        wp_enqueue_style('eventshare-calendar', plugins_url('calendar.css', __FILE__), [], '1.9');
+        wp_enqueue_style('eventshare-calendar', plugins_url('calendar.css', __FILE__), [], '2.0');
         wp_enqueue_script('eventshare-calendar-filter', plugins_url('calendar-filter.js', __FILE__), [], '1.1', true);
         enqueue_appearance_colors('eventshare-calendar');
         wp_enqueue_style('eventshare-proposal', plugins_url('proposal.css', __FILE__), ['eventshare-calendar'], '1.9');

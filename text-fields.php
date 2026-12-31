@@ -15,7 +15,7 @@ function textarea_length($value) {
 
 function render_counted_textarea($name, $label, $value, $limit, $rows, $allow_unchanged = false, $required = false) {
     $id = wp_unique_id('es-text-');
-    wp_enqueue_script('eventshare-text-counter', plugins_url('text-counter.js', __FILE__), [], '1.0', true);
+    wp_enqueue_script('eventshare-text-counter', plugins_url('text-counter.js', __FILE__), [], '1.1', true);
     ?>
     <label for="<?php echo esc_attr($id); ?>"><?php echo esc_html($label); ?>
         <textarea id="<?php echo esc_attr($id); ?>" name="<?php echo esc_attr($name); ?>" rows="<?php echo esc_attr($rows); ?>"

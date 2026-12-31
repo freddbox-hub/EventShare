@@ -104,6 +104,14 @@ function meeting_map_pin($reference) {
         }
     }
 
+    // A coordinate search is an explicit destination. A plus after the comma represents a space.
+    if (preg_match('~^/maps/(?:search|place)/([^/]+)(?:/|$)~', $parts['path'] ?? '', $match)) {
+        $pin = meeting_coordinates(urldecode($match[1]));
+        if ($pin !== '') {
+            return $pin;
+        }
+    }
+
     // Google Maps @coordinates describe the viewport. Only use an unambiguous place marker.
     preg_match_all('/!3d(-?\d{1,3}(?:\.\d+)?)!4d(-?\d{1,3}(?:\.\d+)?)(?=!|$|&)/',
         rawurldecode($url), $matches, PREG_SET_ORDER);

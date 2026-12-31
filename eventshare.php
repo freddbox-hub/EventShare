@@ -2,7 +2,7 @@
 /**
  * Plugin Name: EventShare
  * Description: Événements associatifs, covoiturage et partage des frais.
- * Version: 1.1.12
+ * Version: 1.2.2
  * Requires PHP: 8.2
  * Requires at least: 6.6
  * License: GPL-2.0-or-later
@@ -11,6 +11,7 @@
 namespace EventShare;
 if(!defined('ABSPATH'))exit;
 require_once __DIR__.'/engine.php';
+require_once __DIR__.'/registration.php';
 function table($name){global $wpdb;return $wpdb->prefix.'eventshare_'.$name;}
 function install(){global $wpdb;require_once ABSPATH.'wp-admin/includes/upgrade.php';$charset=$wpdb->get_charset_collate();$schemas=[
 'state'=>'trip_id bigint unsigned NOT NULL, status varchar(20) NOT NULL DEFAULT \'draft\', capacity int unsigned NOT NULL DEFAULT 0, mode varchar(12) NOT NULL DEFAULT \'manual\', PRIMARY KEY  (trip_id)',
@@ -221,6 +222,10 @@ if (in_array($a, ['expense', 'expense_edit', 'expense_split', 'expense_status', 
     return new \WP_Error('eventshare_expenses_disabled', 'Les dépenses et les remboursements sont désactivés.', ['status' => 403]);
 }
 $wpdb->query('START TRANSACTION');try{$s=$wpdb->get_row($wpdb->prepare('SELECT * FROM '.table('state').' WHERE trip_id=%d FOR UPDATE',$id),ARRAY_A);if(!$s)throw new \RuntimeException('Trip not initialized');$open=in_array($s['status'],['open','full'],true);$p=table('participants');$v=table('vehicles');$e=table('expenses');
+wp_cache_delete($id, 'post_meta');
+if (registration_mode($id) !== 'internal' && !in_array($a, ['trip_cancel', 'trip_finish', 'trip_archive'], true)) {
+    throw new \RuntimeException('Les inscriptions internes sont désactivées.');
+}
 $before = in_array($a, ['join', 'join_vehicle', 'vehicle', 'vehicle_status', 'close_registration', 'close', 'trip_cancel',
     'trip_finish', 'trip_archive', 'settle', 'settlement_reopen'], true) ? trip_notification_snapshot($id, $s) : null;
 $discussion_message = '';
@@ -611,8 +616,14 @@ $discussion_message = '';
 add_action('rest_api_init',function(){register_rest_route('eventshare/v1','/trips/(?P<id>\d+)',['methods'=>'POST','permission_callback'=>fn($r)=>is_user_logged_in()&&get_post_type((int)$r['id'])==='eventshare_trip'&&(get_post_status((int)$r['id'])==='publish'||owner((int)$r['id'])),'callback'=>fn($r)=>mutate((int)$r['id'],$r)]);});
 add_action('add_meta_boxes_eventshare_trip', function () {
     add_meta_box('eventshare_config', 'EventShare', static function ($post) {
-        if (!state($post->ID)) {
+        if (state($post->ID)) {
+            echo '<p>' . esc_html(REGISTRATION_MODES[registration_mode($post->ID)]) . '</p>';
+            if (owner($post->ID) && trip_is_editable(state($post->ID))) {
+                printf('<a href="%s">Modifier les options d’inscription sur la fiche</a>', esc_url(trip_editor_url($post->ID)));
+            }
+        } else {
             wp_nonce_field('es_config', 'es_nonce');
+            if (calendar_page_url()) { printf('<p><a href="%s">Créer depuis le calendrier avec choix du mode et de la participation</a></p>', esc_url(proposal_url())); }
             echo '<p>La catégorie fournit les options d’inscription à la première publication. Elles peuvent ensuite être modifiées sur la fiche de la sortie.</p>';
         }
     }, 'eventshare_trip');
@@ -659,5 +670,7 @@ require_once __DIR__ . '/trip-categories.php';
 require_once __DIR__ . '/guests.php';
 require_once __DIR__ . '/guest-confirmation.php';
 require_once __DIR__ . '/notifications.php';
+require_once __DIR__ . '/mail-template.php';
 require_once __DIR__ . '/discussion.php';
 require_once __DIR__ . '/text-fields.php';
+

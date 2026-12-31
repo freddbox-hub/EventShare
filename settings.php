@@ -22,6 +22,7 @@ function eventshare_options() {
         'appearance_surface' => '#f8faf2',
         'appearance_secondary' => '',
         'appearance_calendar' => '',
+        'auto_join_default' => true,
         'enabled_expenses' => true,
         'enabled_fixed_fee' => false,
         'show_settlement_details' => true,
@@ -36,6 +37,7 @@ function eventshare_options() {
         'max_vehicles' => 0,
         'max_vehicle_seats' => 100,
     ] + array_fill_keys(array_keys(validation_labels()), true), is_array($saved) ? $saved : []);
+    $options['mail_appearance'] = sanitize_mail_appearance($options['mail_appearance'] ?? []);
     $options['mail_types'] = array_replace(array_fill_keys(array_keys(notification_types()), true), (array) $options['mail_types']);
     return $options;
 }
@@ -75,6 +77,7 @@ function trip_registration_deadline($id) {
 }
 
 function trip_registration_open($id, $state, $ignore_manual_close = false) {
+    if (registration_mode($id) !== 'internal') { return false; }
     if (!in_array($state['status'], ['open', 'full'], true)
         || (!$ignore_manual_close && get_post_meta($id, '_es_registration_closed', true) === '1')) {
         return false;
@@ -138,11 +141,14 @@ function sanitize_eventshare_options($input) {
         }
     }
     return [
+        'auto_join_default' => isset($input['auto_join_default']) ? $input['auto_join_default'] === '1' : $previous['auto_join_default'],
         'appearance_mode' => $mode,
         'appearance_accent' => appearance_hex($input['appearance_accent'] ?? null, $previous['appearance_accent']),
         'appearance_surface' => appearance_hex($input['appearance_surface'] ?? null, $previous['appearance_surface']),
         'appearance_secondary' => appearance_hex($input['appearance_secondary'] ?? null, $previous['appearance_secondary']),
         'appearance_calendar' => appearance_hex($input['appearance_calendar'] ?? null, $previous['appearance_calendar']),
+        'mail_appearance' => isset($input['mail_appearance'])
+            ? sanitize_mail_appearance($input['mail_appearance']) : $previous['mail_appearance'],
         'enabled_fixed_fee' => isset($input['fixed_fee_present'])
             ? ($input['enabled_fixed_fee'] ?? '') === '1' : $previous['enabled_fixed_fee'],
         'enabled_expenses' => in_array($input['enabled_expenses'] ?? false, [true, 1, '1'], true),
@@ -178,9 +184,90 @@ add_action('admin_init', static function () {
     ]);
 });
 
+function settings_tabs() {
+    return [
+        'eventshare-options' => 'Apparence',
+        'eventshare-validation' => 'Validations',
+        'eventshare-registration' => 'Inscriptions',
+        'eventshare-notifications' => 'Notifications',
+        'eventshare-mail' => 'Présentation des e-mails',
+        'eventshare-carpool' => 'Covoiturage',
+        'eventshare-expenses' => 'Frais et remboursements',
+        'eventshare-help' => 'Aide',
+        'eventshare-history' => 'Historique des mises à jour',
+        'eventshare-ideas' => 'Propositions d’évolutions',
+    ];
+}
+
 add_action('admin_menu', static function () {
-    add_submenu_page('edit.php?post_type=eventshare_trip', 'Réglages EventShare', 'Réglages EventShare',
+    $hook = add_submenu_page('edit.php?post_type=eventshare_trip', 'Réglages EventShare', 'Réglages EventShare',
         'manage_options', 'eventshare-options', __NAMESPACE__ . '\render_eventshare_options');
+    if ($hook) {
+        add_action('load-' . $hook, static function () {
+            wp_enqueue_script('eventshare-settings', plugins_url('settings-tabs.js', __FILE__), [], '1.2.0', true);
+        });
+    }
+});
+
+// Hide only the sidebar list during menu rendering. Keep registered routes and permissions.
+add_filter('submenu_file', static function ($file) {
+    global $submenu;
+    $parent = trip_admin_parent();
+    if (isset($submenu[$parent])) {
+        $items = $submenu[$parent];
+        unset($submenu[$parent]);
+        add_action('adminmenu', static function () use ($parent, $items) {
+            $GLOBALS['submenu'][$parent] = $items;
+        }, 1);
+    }
+    return $file;
+}, PHP_INT_MAX);
+
+function trip_navigation_links() {
+    $links = [];
+    if (current_user_can('edit_posts') && !is_restricted_trip_moderator(wp_get_current_user())) {
+        $links['list'] = ['Sorties', admin_url('edit.php?post_type=eventshare_trip')];
+        $links['new'] = ['Ajouter une sortie', admin_url('post-new.php?post_type=eventshare_trip')];
+    } elseif (can_follow_trips()) {
+        $links['list'] = ['Sorties', trip_followup_url()];
+    }
+    if (current_user_can(TRIP_CATEGORY_CAPABILITY)) {
+        $links['categories'] = ['Catégories', admin_url('edit-tags.php?taxonomy=' . TRIP_CATEGORY . '&post_type=eventshare_trip')];
+    }
+    if (current_user_can(trip_admin_section_capability())) {
+        foreach (['eventshare-places'=>'Lieux de rendez-vous', 'eventshare-member-activity'=>'Activité des membres', 'eventshare-cleanup'=>'Nettoyage'] as $slug => $label) {
+            $links[$slug] = [$label, trip_admin_section_url($slug)];
+        }
+    }
+    if (current_user_can('manage_options')) {
+        foreach (settings_tabs() as $slug => $label) {
+            $links[$slug] = [$label, trip_admin_section_url('eventshare-options', ['tab' => $slug])];
+        }
+    }
+    return $links;
+}
+
+function render_settings_tabs($active) {
+    echo '<nav class="nav-tab-wrapper" aria-label="EventShare" style="display:flex;flex-wrap:wrap;gap:4px;margin:12px 0">';
+    foreach (trip_navigation_links() as $slug => [$label, $url]) {
+        printf('<a class="nav-tab%s" %s href="%s">%s</a>', $active === $slug ? ' nav-tab-active' : '',
+            $active === $slug ? 'aria-current="page"' : '', esc_url($url), esc_html($label));
+    }
+    echo '</nav>';
+}
+
+add_action('admin_notices', static function () {
+    $screen = get_current_screen();
+    if (!$screen) { return; }
+    $page = $GLOBALS['plugin_page'] ?? '';
+    if ($page === 'eventshare-options') { return; }
+    if (in_array($page, ['eventshare-places','eventshare-member-activity','eventshare-cleanup',TRIP_FOLLOWUP_PAGE], true)) {
+        render_settings_tabs($page === TRIP_FOLLOWUP_PAGE ? 'list' : $page);
+    } elseif ($screen->taxonomy === TRIP_CATEGORY) {
+        render_settings_tabs('categories');
+    } elseif ($screen->post_type === 'eventshare_trip' && in_array($screen->base, ['edit','post'], true)) {
+        render_settings_tabs($screen->action === 'add' ? 'new' : 'list');
+    }
 });
 
 function render_eventshare_options() {
@@ -196,9 +283,81 @@ function render_eventshare_options() {
             /* translators: %s: installed EventShare version. */
             printf(esc_html__('Version installée %s', 'eventshare'), esc_html($plugin['version']));
         ?></p>
+        <?php
+        $tabs = settings_tabs();
+        $active = is_string($_GET['tab'] ?? null) && isset($tabs[$_GET['tab']]) ? $_GET['tab'] : 'eventshare-options';
+        if ($settings['mail_test_mode']): ?>
+            <div class="notice notice-warning inline"><p><strong>Mode test activé.</strong>
+                Tous les e-mails EventShare sont redirigés vers <?php echo esc_html(get_option('admin_email')); ?>.
+                Les destinataires prévus ne les reçoivent pas. <a href="<?php echo esc_url(trip_admin_section_url('eventshare-options', ['tab'=>'eventshare-notifications'])); ?>">Voir les notifications</a></p></div>
+        <?php endif; ?>
+        <?php render_settings_tabs($active); ?>
+        <?php if ($active === 'eventshare-help'): ?>
+            <h2>Aide EventShare</h2>
+            <p>Pour organiser sans participer, décoche ton inscription au moment de proposer une sortie. Pour une billetterie, sélectionne Inscription externe et indique le lien et le texte du bouton. En mode informatif, la fiche reste consultable sans formulaire.</p>
+            <p>Pour personnaliser la description, sélectionne du texte puis choisis Gras, Italique, Souligné, Lien ou Bouton. Chaque bouton peut ouvrir une adresse différente. Les adresses brutes restent cliquables.</p>
+            <p>En mode test, les notifications sont redirigées vers l’adresse d’administration, à raison d’un message par destinataire prévu. Désactiver ce mode ne renvoie pas les annonces précédentes.</p>
+            <?php render_trip_admin_help(); ?></div>
+            <?php return; endif; ?>
+        <?php if ($active === 'eventshare-history'): ?>
+            <h2>Historique des évolutions</h2><h3>EventShare 1.2.2</h3><p>Une seule entrée Sorties dans la barre latérale. Les onglets donnent accès aux sorties, aux catégories, aux lieux, à l’activité, au nettoyage et aux réglages selon les droits du compte.</p><h3>EventShare 1.2.1</h3>
+            <p>La carte reconnaît aussi les coordonnées dans le chemin des liens de recherche et de lieu Google Maps, y compris après résolution d’un lien court.</p>
+            <h3>EventShare 1.2.0</h3>
+            <ul class="ul-disc">
+                <li>Choix entre inscription interne, billetterie HTTP ou HTTPS et événement informatif. Contrôles serveur et verrouillage en présence de données actives ou financières.</li>
+                <li>Participation de l’organisateur facultative, avec valeur par défaut configurable. Une désinscription reste acquise.</li>
+                <li>Le covoiturage désactivé masque aussi les propositions de véhicule de l’organisateur.</li>
+                <li>Description encadrée avant les inscriptions. Barre de mise en forme, liens, boutons, émojis et adaptation des liens longs au téléphone.</li>
+                <li>Accès directs depuis Sorties, onglets des réglages et avertissement lorsque les e-mails sont redirigés en mode test.</li>
+                <li>Objet, titre et introduction des annonces personnalisables avec {titre} et {site}. Le bouton des événements informatifs invite à consulter la fiche.</li>
+                <li>Les anciennes sorties gardent le mode interne. Aucun changement de structure de la base.</li>
+            </ul>
+            <h3>EventShare 1.1.13</h3>
+            <ul class="ul-disc">
+                <li>Présentation commune des notifications, annonce de sortie personnalisable et aperçu à l’adresse d’administration.</li>
+            </ul>
+            <h3>EventShare 1.1.12</h3>
+            <ul class="ul-disc">
+                <li>Préférence de réception des notifications dans Mon profil.</li>
+                <li>Numéro de version installé dans Réglages EventShare.</li>
+            </ul>
+            <h3>EventShare 1.1.11</h3>
+            <ul class="ul-disc">
+                <li>Ouverture des formulaires de sortie et de lieu depuis toute page publiée contenant le calendrier EventShare.</li>
+            </ul>
+            <h3>EventShare 1.1.10</h3>
+            <ul class="ul-disc">
+                <li>Export iCalendar et ouverture de Google Agenda avec le rendez-vous prérempli.</li>
+                <li>Pavé Rendez-vous adapté aux sorties sur plusieurs jours et aux écrans étroits.</li>
+                <li>Participation fixe facultative, avec réglage par catégorie et confirmation manuelle des règlements.</li>
+                <li>Aides en français dans le panneau d’administration.</li>
+            </ul>
+            <h3>EventShare 1.1.9</h3>
+            <ul class="ul-disc">
+                <li>Notifications par type et mode test.</li>
+                <li>Fil de discussion et compteurs de caractères.</li>
+                <li>Invités rattachés au membre qui les invite pour les places, les présences et les frais.</li>
+            </ul>
+            </div>
+            <?php return; endif; ?>
+        <?php if ($active === 'eventshare-ideas'): ?>
+            <h2>Propositions d’évolutions</h2>
+            <p>Ces pistes restent à étudier. Aucune date de livraison n’est fixée.</p>
+            <h3>Suivi de compatibilité</h3>
+            <ul class="ul-disc">
+                <li><strong>Couleurs du thème.</strong> Vérifier que la palette automatique suit les changements de couleurs de Kadence et des thèmes à blocs. En attendant, la palette personnalisée permet de choisir le fond des encadrés.</li>
+                <li><strong>Hébergements mutualisés.</strong> Vérifier les mises à jour WordPress sur les Pages Perso Free lorsque l’accès aux dossiers parents est limité. Éviter l’affichage public des avertissements techniques.</li>
+            </ul>
+            <h3>Idées issues des essais</h3>
+            <ul class="ul-disc">
+                <li><strong>Aperçu avant publication.</strong> Voir la description, les liens et les boutons comme un visiteur sur téléphone ou ordinateur avant de publier.</li>
+                <li><strong>Test des notifications.</strong> Proposer un seul exemplaire de contrôle avec le nombre de destinataires prévus pour éviter de recevoir une copie par membre.</li>
+            </ul></div>
+            <?php return; endif; ?>
         <?php settings_errors(); ?>
-        <form method="post" action="<?php echo esc_url(admin_url('options.php')); ?>">
+        <form id="es-settings" data-tab="<?php echo (int) array_search($active, array_keys($tabs), true); ?>" method="post" action="<?php echo esc_url(admin_url('options.php')); ?>">
             <?php settings_fields('eventshare_options_group'); ?>
+            <section data-es-panel="0">
             <h2>Apparence</h2>
             <table class="form-table" role="presentation">
                 <tr>
@@ -237,6 +396,8 @@ function render_eventshare_options() {
             </table>
             <p class="description">Ces quatre couleurs sont utilisées avec « Palette personnalisée ».</p>
 
+            </section>
+            <section data-es-panel="1">
             <h2>Validations</h2>
             <p>Ces réglages s’appliquent aux nouvelles sorties.</p>
             <input type="hidden" name="eventshare_options[validation_options_present]" value="1">
@@ -248,6 +409,12 @@ function render_eventshare_options() {
                 <?php endforeach; ?>
             </table>
 
+            </section>
+            <section data-es-panel="2">
+            <h2>Participation de l’organisateur</h2>
+            <input type="hidden" name="eventshare_options[auto_join_default]" value="0">
+            <label><input type="checkbox" name="eventshare_options[auto_join_default]" value="1" <?php checked($settings['auto_join_default']); ?>> Inscrire l’organisateur par défaut</label>
+            <p class="description">En inscription interne, ce choix reste modifiable à la création depuis le calendrier. Une modification ultérieure ne réinscrit personne.</p>
             <h2>Inscriptions des invités</h2>
             <input type="hidden" name="eventshare_options[guest_confirmation_present]" value="1">
             <p><label><input type="checkbox" name="eventshare_options[guest_email_confirmation]" value="1"<?php checked($settings['guest_email_confirmation']); ?>>
@@ -264,6 +431,8 @@ function render_eventshare_options() {
 
             <p class="description"><?php esc_html_e('L’organisateur active les frais fixes dans la fiche et saisit un montant par personne. Après vérification du règlement, il coche « Payé » dans Participation fixe. Tous les règlements fixes doivent être confirmés avant l’archivage.', 'eventshare'); ?></p>
 
+            </section>
+            <section data-es-panel="3">
             <h2>Notifications par e-mail</h2>
             <input type="hidden" name="eventshare_options[mail_options_present]" value="1">
             <p><label><input type="checkbox" name="eventshare_options[mail_enabled]" value="1"<?php checked($settings['mail_enabled']); ?>>
@@ -280,6 +449,46 @@ function render_eventshare_options() {
                 <?php endforeach; ?>
             </fieldset>
 
+            </section>
+            <section data-es-panel="4">
+            <h2 id="es-mail-appearance"><?php esc_html_e('Présentation des e-mails EventShare', 'eventshare'); ?></h2>
+            <p class="description"><?php esc_html_e('Le logo et la couleur du bouton sont communs aux notifications des membres. Le site et le lien vers les préférences figurent dans chaque message.', 'eventshare'); ?></p>
+            <?php $preview = $_GET['es_mail_preview'] ?? ''; ?>
+            <?php if ($preview === 'sent' || $preview === 'error'): ?>
+                <p role="status"><?php echo $preview === 'sent'
+                    ? esc_html__('WordPress a accepté l’envoi de l’aperçu. Vérifie sa réception dans la boîte d’administration.', 'eventshare')
+                    : esc_html__('WordPress n’a pas pu envoyer l’aperçu.', 'eventshare'); ?></p>
+            <?php endif; ?>
+            <table class="form-table" role="presentation">
+                <tr>
+                    <th scope="row"><label for="es-mail-logo"><?php esc_html_e('URL du logo', 'eventshare'); ?></label></th>
+                    <td><input type="url" class="regular-text" id="es-mail-logo" name="eventshare_options[mail_appearance][logo]" value="<?php echo esc_attr($settings['mail_appearance']['logo']); ?>">
+                        <p class="description"><?php esc_html_e('Facultatif. Colle l’adresse de l’image depuis la médiathèque.', 'eventshare'); ?></p></td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="es-mail-color"><?php esc_html_e('Couleur du bouton', 'eventshare'); ?></label></th>
+                    <td><input type="color" id="es-mail-color" name="eventshare_options[mail_appearance][color]" value="<?php echo esc_attr($settings['mail_appearance']['color']); ?>"></td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="es-mail-subject">Objet de l’annonce</label></th>
+                    <td><input class="large-text" id="es-mail-subject" name="eventshare_options[mail_appearance][publication_subject]" placeholder="Nouvelle sortie — {titre}" value="<?php echo esc_attr($settings['mail_appearance']['publication_subject']); ?>">
+                    <p class="description">Pour toutes les nouvelles publications, {titre} reprend le nom de la sortie et {site} celui du site. Ces variables fonctionnent dans l’objet, le titre et l’introduction. Laisse un champ vide pour conserver sa valeur par défaut.</p></td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="es-mail-heading">Titre dans le message</label></th>
+                    <td><input class="large-text" id="es-mail-heading" name="eventshare_options[mail_appearance][publication_heading]" placeholder="{titre}" value="<?php echo esc_attr($settings['mail_appearance']['publication_heading']); ?>"></td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="es-mail-intro"><?php esc_html_e('Introduction de « Nouvelle sortie publiée »', 'eventshare'); ?></label></th>
+                    <td><textarea class="large-text" rows="3" id="es-mail-intro" name="eventshare_options[mail_appearance][publication_intro]"><?php echo esc_textarea($settings['mail_appearance']['publication_intro']); ?></textarea>
+                        <p class="description"><?php esc_html_e('La date, le lieu, l’organisateur et le tarif éventuel sont ajoutés automatiquement.', 'eventshare'); ?></p></td>
+                </tr>
+            </table>
+            <p><button class="button" type="submit" form="es-publication-mail-preview"><?php esc_html_e('Envoyer un aperçu', 'eventshare'); ?></button></p>
+            <p class="description"><?php esc_html_e('Enregistre tes réglages avant l’essai. L’aperçu utilise un exemple et part uniquement à l’adresse d’administration WordPress.', 'eventshare'); ?></p>
+
+            </section>
+            <section data-es-panel="5">
             <h2>Covoiturage</h2>
             <table class="form-table" role="presentation">
                 <tr>
@@ -300,6 +509,8 @@ function render_eventshare_options() {
                 </tr>
             </table>
 
+            </section>
+            <section data-es-panel="6">
             <h2>Dépenses et remboursements</h2>
             <table class="form-table" role="presentation">
                 <tr>
@@ -349,7 +560,12 @@ function render_eventshare_options() {
                     </td>
                 </tr>
             </table>
+            </section>
             <?php submit_button('Enregistrer les réglages'); ?>
+        </form>
+        <form id="es-publication-mail-preview" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+            <input type="hidden" name="action" value="es_publication_mail_preview">
+            <?php wp_nonce_field('es_publication_mail_preview'); ?>
         </form>
     </div>
     <?php
@@ -357,7 +573,7 @@ function render_eventshare_options() {
 
 function can_reopen_trip_registration($id, $state) {
     return current_user_can('manage_options') && current_user_can('edit_post', $id)
-        && $state && get_post_meta($id, '_es_registration_closed', true) === '1'
+        && $state && registration_mode($id) === 'internal' && get_post_meta($id, '_es_registration_closed', true) === '1'
         && trip_registration_open($id, $state, true);
 }
 

@@ -109,6 +109,9 @@ function trip_admin_view_links($url) {
 
 function trip_admin_status($id) {
     $state = state($id);
+    if (trip_is_editable($state) && registration_mode($id) !== 'internal') {
+        return REGISTRATION_MODES[registration_mode($id)];
+    }
     switch ($state['status'] ?? '') {
         case 'archived': return 'Archivée';
         case 'cancelled': return 'Annulée';
@@ -246,6 +249,7 @@ function render_trip_admin_help() {
     <details class="es-admin-trip-help">
         <summary><?php esc_html_e('Comment ça marche ?', 'eventshare'); ?></summary>
         <p><?php esc_html_e('À suivre regroupe les sorties en cours et celles qui attendent une action. Prêtes à archiver affiche les sorties dont les étapes requises sont terminées. Archives permet de consulter les sorties archivées. La colonne Statut EventShare indique où en est chaque sortie.', 'eventshare'); ?></p>
+        <p>Depuis le calendrier, choisis le mode à la création. Décoche ton inscription pour organiser sans participer. Pour changer le mode, utilise Modifier la sortie sur la fiche. Les inscriptions actives, véhicules, invités et opérations financières verrouillent le changement. Sélectionne le texte de la description puis utilise la barre de mise en forme.</p>
         <ol>
             <li><?php esc_html_e('Publie la sortie, vérifie le lieu et les véhicules si le covoiturage est actif, puis ferme les inscriptions.', 'eventshare'); ?></li>
             <li><?php esc_html_e('Confirme les présences. Si le partage des frais est activé, ouvre la saisie, valide les dépenses et vérifie l’aperçu avant de finaliser le calcul.', 'eventshare'); ?></li>
@@ -260,6 +264,7 @@ function render_trip_admin_help() {
 add_action('admin_notices', static function () {
     $screen = get_current_screen();
     if ($screen && $screen->id === 'edit-eventshare_trip' && can_follow_trips()) {
+
         render_trip_admin_help();
     }
 });

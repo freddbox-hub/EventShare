@@ -55,7 +55,7 @@ add_action('save_post_eventshare_trip', function ($id) {
 
 add_action('wp_enqueue_scripts', function () {
     if (is_singular('eventshare_trip')) {
-        wp_enqueue_style('eventshare-trip', plugins_url('trip.css', __FILE__), [], '3.7');
+        wp_enqueue_style('eventshare-trip', plugins_url('trip.css', __FILE__), [], '3.8');
         enqueue_appearance_colors('eventshare-trip');
     }
 });
@@ -197,6 +197,9 @@ add_filter('the_content', function ($content) {
         return $content;
     }
 
+    if (post_password_required($id)) { return $content; }
+    $mode = registration_mode($id);
+    $internal = $mode === 'internal';
     $statuses = [
         'open' => 'Inscriptions ouvertes', 'full' => 'Sortie complète',
         'closed' => 'Sortie clôturée', 'settled' => 'Frais soldés', 'cancelled' => 'Sortie annulée', 'archived' => 'Sortie archivée',
@@ -262,6 +265,7 @@ add_filter('the_content', function ($content) {
     if (in_array($state['status'], ['open', 'full'], true) && !trip_registration_open($id, $state)) {
         $status = 'Inscriptions fermées';
     }
+    if (!$internal && trip_is_editable($state)) { $status = REGISTRATION_MODES[$mode]; }
     if (!$place_confirmed && in_array($state['status'], ['open', 'full'], true)) {
         $status = $place_status === 'pending' ? 'Lieu en attente de validation' : 'Lieu de rendez-vous à remplacer';
     }
@@ -275,10 +279,10 @@ add_filter('the_content', function ($content) {
                 <a href="<?php echo esc_url(proposal_url()); ?>">Proposer une sortie</a>
             <?php endif; ?>
             <a href="#es-meeting">Rendez-vous</a>
-            <a href="#es-participation">Participation</a>
+            <?php if ($internal): ?><a href="#es-participation">Participation</a>
             <?php if (discussion_can_read($id)): ?><a href="#es-discussion">Discussion</a><?php endif; ?>
             <?php if (trip_carpool_enabled($id, $state) && ($can_view || $can_offer)): ?><a href="#es-vehicles">Véhicules</a><?php endif; ?>
-            <?php if ($can_view && trip_expenses_enabled($id)): ?><a href="#es-expenses">Dépenses</a><a href="#es-refunds">Remboursements</a><?php endif; ?>
+            <?php if ($can_view && trip_expenses_enabled($id)): ?><a href="#es-expenses">Dépenses</a><a href="#es-refunds">Remboursements</a><?php endif; endif; ?>
         </nav>
         <?php if (owner($id) && ($_GET['sortie'] ?? null) === 'enregistree'): ?>
             <p class="es-saved" role="status">Sortie enregistrée.</p>
@@ -334,12 +338,19 @@ add_filter('the_content', function ($content) {
             </div>
             <div class="es-trip-badges"><span class="es-status"><?php echo esc_html($status); ?></span> <?php echo trip_category_badge($id); ?></div>
         </header>
+        <?php if (trim($content) !== '' || $mode === 'external'): ?>
+            <section class="es-card es-description">
+                <h2>À propos de la sortie</h2>
+                <?php echo formatted_description($content); ?>
+                <?php if (trip_is_editable($state)) { registration_link($id); } ?>
+            </section>
+        <?php endif; ?>
         <?php if ($admin): ?>
             <?php render_trip_workflow($id, $state, $participants, $vehicles); ?>
         <?php endif; ?>
         <?php $show_logistics = $embed || ($show_map && $map_url && $destination) || $capacity || $state['mode'] === 'vehicles' || $carpool_forecast !== null; ?>
-        <div class="es-trip-overview<?php if (!$show_logistics): ?> es-trip-overview-single<?php endif; ?>">
-        <?php render_trip_response($id, $state, $place_confirmed, $member_status, max(0, $capacity - (count($registered) + $registered_guests)), $rsvp_vehicles, $carpool); ?>
+        <div class="es-trip-overview<?php if (!$internal || !$show_logistics): ?> es-trip-overview-single<?php endif; ?>">
+        <?php if ($internal) render_trip_response($id, $state, $place_confirmed, $member_status, max(0, $capacity - (count($registered) + $registered_guests)), $rsvp_vehicles, $carpool); ?>
         <?php if ($show_logistics): ?>
         <section class="es-hero" aria-label="Carte et informations pratiques">
             <dl class="es-facts">
@@ -394,15 +405,13 @@ add_filter('the_content', function ($content) {
             <?php endif; ?>
         <?php endif; ?>
         <?php if ($admin && trip_is_editable($state)): ?>
-            <form class="es-form es-inline" data-confirm="Annuler cette sortie ? Les inscriptions seront fermées et la fiche indiquera que la sortie est annulée.">
+            <form class="es-form es-inline" data-confirm="Annuler cette sortie ? La fiche indiquera que la sortie est annulée.">
                 <?php action_fields('trip_cancel'); ?>
                 <button class="es-button es-secondary">Annuler la sortie</button>
                 <?php action_feedback(); ?>
             </form>
         <?php endif; ?>
-        <?php if (trim($content) !== ''): ?>
-            <section class="es-description"><h2>À propos de la sortie</h2><?php echo make_clickable($content); ?></section>
-        <?php endif; ?>
+        <?php if ($internal): ?>
         <section class="es-card" aria-labelledby="es-participation">
             <h2 id="es-participation">Participation</h2>
             <?php if (!is_user_logged_in()): ?>
@@ -493,6 +502,7 @@ add_filter('the_content', function ($content) {
         <?php render_trip_discussion($id, $state); ?>
         <?php render_guest_booking($id, $state, $guest_rows); ?>
         <?php render_trip_logistics($id, $state, $participants, $admin, $can_view, $member_status, $vehicles); ?>
+        <?php endif; ?>
     </div>
     <?php
     return ob_get_clean();

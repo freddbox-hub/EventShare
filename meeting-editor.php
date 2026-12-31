@@ -19,7 +19,8 @@ function trip_editor_fields($id, $submitted = false) {
     }
     $post = get_post($id);
     $fixed_fee = (int) get_post_meta($id, '_es_fixed_fee', true);
-    return [
+    return registration_fields($id) + [
+        'registration' => 'internal', 'external_url' => '', 'external_label' => '',
         'fixed_fee' => $fixed_fee ? number_format($fixed_fee / 100, 2, '.', '') : '',
         'fixed_fee_active' => $fixed_fee ? '1' : '',
         'fixed_fee_locked' => (bool) fixed_fee_payments($id),
@@ -80,10 +81,18 @@ function save_trip_edits($id, $fields) {
             return 'Cette sortie est clôturée. Les informations de la fiche sont verrouillées.';
         }
         wp_cache_delete($id, 'post_meta');
+        if ($error = prepare_registration($fields, $id)) {
+            $wpdb->query('ROLLBACK');
+            return $error;
+        }
+        if ($state['mode'] !== 'event' && $fields['registration'] !== 'internal') {
+            $wpdb->query('ROLLBACK');
+            return 'Cette ancienne sortie utilise une capacité liée au transport.';
+        }
         $fee_submitted = fixed_fee_enabled() && ($fields['fixed_fee_present'] ?? '') === '1';
         $fee_active = $fee_submitted && $fields['fixed_fee_active'] === '1';
         $old_fee = (int) get_post_meta($id, '_es_fixed_fee', true);
-        $fixed_fee = $fee_submitted ? ($fee_active ? fixed_fee_amount($fields['fixed_fee']) : 0) : $old_fee;
+        $fixed_fee = $fields['registration'] !== 'internal' ? 0 : ($fee_submitted ? ($fee_active ? fixed_fee_amount($fields['fixed_fee']) : 0) : $old_fee);
         $invalid_fee = $fee_active && !$fixed_fee;
         if ($invalid_fee || ($fixed_fee !== $old_fee && fixed_fee_payments($id))) {
             $wpdb->query('ROLLBACK');
@@ -156,9 +165,13 @@ function save_trip_edits($id, $fields) {
             }
         }
 
+        $registration = registration_data($fields);
+        if ($registration !== registration_fields($id)) {
+            write(update_post_meta($id, '_es_registration', wp_slash($registration)));
+        }
         $updates = ['ID' => $id, 'post_title' => $fields['title']];
         if (normalize_textarea($existing['description']) !== $description) {
-            $updates['post_content'] = esc_html(trim(wp_strip_all_tags($description)));
+            $updates['post_content'] = description_storage($description);
         }
         if (is_wp_error(wp_update_post(wp_slash($updates), true))) {
             throw new \RuntimeException();
@@ -299,6 +312,6 @@ function render_trip_editor($id, $state) {
 
 add_action('wp_enqueue_scripts', function () {
     if (trip_editor_requested() && owner(get_queried_object_id())) {
-        wp_enqueue_style('eventshare-proposal', plugins_url('proposal.css', __FILE__), [], '1.9');
+        wp_enqueue_style('eventshare-proposal', plugins_url('proposal.css', __FILE__), [], '2.0');
     }
 });

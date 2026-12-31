@@ -27,7 +27,7 @@ function render_fixed_fee_field($value, $active, $locked = false) {
         return;
     }
     ?>
-    <?php wp_enqueue_script('eventshare-event-options', plugins_url('event-options.js', __FILE__), [], '1.3', true); ?>
+    <?php wp_enqueue_script('eventshare-event-options', plugins_url('event-options.js', __FILE__), [], '1.4', true); ?>
     <div data-fixed-fee>
         <input type="hidden" name="es_fixed_fee_present" value="1">
         <?php if ($locked): ?><input type="hidden" name="es_fixed_fee_active" value="1"><?php endif; ?>
@@ -85,7 +85,7 @@ function fixed_fee_update($id, $amount, $decisions) {
         write($wpdb->query('START TRANSACTION'));
         $state = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE trip_id=%d FOR UPDATE', table('state'), $id), ARRAY_A);
         wp_cache_delete($id, 'post_meta');
-        if (!$state || in_array($state['status'], ['cancelled', 'archived'], true)
+        if (!$state || registration_mode($id) !== 'internal' || in_array($state['status'], ['cancelled', 'archived'], true)
             || $amount <= 0 || $amount !== (int) get_post_meta($id, '_es_fixed_fee', true)) {
             $wpdb->query('ROLLBACK');
             return false;

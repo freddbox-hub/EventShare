@@ -50,12 +50,11 @@ function can_manage_guests($id) {
 }
 
 function trip_carpool_enabled($id, $state) {
-    return $state['mode'] === 'vehicles' || get_post_meta($id, '_es_no_carpool', true) !== '1';
+    return registration_mode($id) === 'internal' && ($state['mode'] === 'vehicles' || get_post_meta($id, '_es_no_carpool', true) !== '1');
 }
 
 function can_activate_trip_carpool($id, $state) {
-    return owner($id) && in_array($state['status'], ['open', 'full'], true)
-        && !trip_carpool_enabled($id, $state);
+    return false; // Seul le formulaire de modification peut réactiver le covoiturage.
 }
 
 function member_carpool_preference($id, $user_id) {
@@ -110,7 +109,7 @@ function event_carpool_summary($id, $participants, $vehicles, $guests = null) {
 }
 
 function trip_expenses_enabled($id) {
-    return expense_module_enabled() && get_post_meta($id, '_es_no_expenses', true) !== '1';
+    return registration_mode($id) === 'internal' && expense_module_enabled() && get_post_meta($id, '_es_no_expenses', true) !== '1';
 }
 
 function guest_participant_rows($id) {
@@ -162,7 +161,8 @@ function handle_guest_booking() {
     try {
         write($wpdb->query('START TRANSACTION'));
         $state = $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . table('state') . ' WHERE trip_id=%d FOR UPDATE', $id), ARRAY_A);
-        if (!$state || !in_array($state['status'], ['open', 'full'], true)
+        wp_cache_delete($id, 'post_meta');
+        if (!$state || registration_mode($id) !== 'internal' || !in_array($state['status'], ['open', 'full'], true)
             || ($action === 'add' && (!trip_registration_open($id, $state) || !guest_booking_open($id)))
             || (!$manager && $action !== 'add')) {
             throw new \RuntimeException();

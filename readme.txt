@@ -3,7 +3,7 @@ Tags: events, calendar, carpooling, expenses
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 1.1.12
+Stable tag: 1.2.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -32,6 +32,22 @@ Confidentialité : https://policies.google.com/privacy
 Conditions : https://maps.google.com/help/terms_maps/
 
 == Changelog ==
+
+= 1.2.2 =
+* Navigation par onglets sous une seule entrée Sorties, selon les permissions WordPress.
+
+= 1.2.1 =
+* Carte intégrée pour les liens Google Maps avec coordonnées dans le chemin de recherche ou de lieu.
+
+= 1.2.0 =
+* Objet, titre et introduction des annonces avec {titre} et {site}. Historique et propositions d’évolutions.
+* Onglets et accès directs sous Sorties, valeur par défaut de participation et alerte de redirection des notifications.
+* Inscription interne facultative pour l’organisateur, lien externe ou événement informatif. Choix dans le formulaire du calendrier et sur la fiche.
+* Désactivation effective du transport. Protection des données lors des changements de mode.
+* Description encadrée avant les réponses, émojis, gras, italique, souligné, liens et boutons.
+
+= 1.1.13 =
+* Présentation commune des notifications, annonce de sortie personnalisable et aperçu à l’adresse d’administration.
 
 = 1.1.12 =
 * Préférence de réception des notifications dans Mon profil.

@@ -24,7 +24,7 @@ function notification_enabled($type) {
         && isset(notification_types()[$type]);
 }
 
-function deliver_eventshare_mail($recipient, $subject, $body, $force_test = false) {
+function deliver_eventshare_mail($recipient, $subject, $body, $force_test = false, $html = false) {
     if (!is_email($recipient)) {
         return false;
     }
@@ -33,12 +33,15 @@ function deliver_eventshare_mail($recipient, $subject, $body, $force_test = fals
         if (!is_email($admin_address)) {
             return false;
         }
-        $body = 'Destinataire prévu : ' . $recipient . "\n\n" . $body;
+        $body = $html
+            ? '<p>' . esc_html('Destinataire prévu : ' . $recipient) . '</p>' . $body
+            : 'Destinataire prévu : ' . $recipient . "\n\n" . $body;
         $recipient = $admin_address;
         $subject = '[Test EventShare] ' . $subject;
     }
     try {
-        return (bool) wp_mail($recipient, $subject, $body);
+        $headers = $html ? ['Content-Type: text/html; charset=UTF-8'] : [];
+        return (bool) wp_mail($recipient, $subject, $body, $headers);
     } catch (\Throwable $error) {
         return false;
     }
@@ -53,7 +56,9 @@ function queue_trip_notification($type, $id, $recipients, $label, $body = '', $a
         return;
     }
     $recipients = array_values(array_filter(array_unique(array_map('intval', $recipients))));
-    $subject = sanitize_text_field($label . ' — ' . get_the_title($id));
+    $subject = $type === 'publication'
+        ? publication_subject(eventshare_options()['mail_appearance'], $id)
+        : sanitize_text_field($label . ' — ' . get_the_title($id));
     $body = trim($body) . "\n\n" . get_permalink($id) . $anchor;
     $test = (bool) eventshare_options()['mail_test_mode'];
     foreach (array_chunk($recipients, 20) as $index => $batch) {
@@ -66,13 +71,27 @@ add_action(MAIL_HOOK, static function ($type, $id, $recipients, $subject, $body,
     if (!notification_enabled($type) || get_post_status($id) !== 'publish') {
         return;
     }
+    $appearance = eventshare_options()['mail_appearance'];
+    if ($type === 'publication') {
+        $message = publication_email($appearance, $id);
+    } else {
+        $url = get_permalink($id);
+        $label = __('Voir la sortie', 'eventshare');
+        if ($type === 'discussion') {
+            $url .= '#es-discussion';
+            $label = __('Voir la discussion', 'eventshare');
+        }
+        $text = str_ends_with($body, "\n\n" . $url) ? substr($body, 0, -strlen($url) - 2) : $body;
+        $message = render_notification_email(wpautop(make_clickable(esc_html($text))), $appearance, $url, $label);
+    }
+
     $failed = [];
     foreach ($recipients as $user_id) {
         if (!member_receives_eventshare_mail($user_id)) {
             continue;
         }
         $user = get_userdata($user_id);
-        if ($user && is_email($user->user_email) && !deliver_eventshare_mail($user->user_email, $subject, $body, $test)) {
+        if ($user && is_email($user->user_email) && !deliver_eventshare_mail($user->user_email, $subject, $message, $test, true)) {
             $failed[] = $user_id;
         }
     }
@@ -106,7 +125,7 @@ function schedule_registration_deadline($id) {
 add_action(REGISTRATION_DEADLINE_HOOK, static function ($id, $timestamp) {
     $state = state($id);
     $deadline = trip_registration_deadline($id);
-    if (!notification_enabled('trip') || !$state || !in_array($state['status'], ['open', 'full'], true)
+    if (registration_mode($id) !== 'internal' || !notification_enabled('trip') || !$state || !in_array($state['status'], ['open', 'full'], true)
         || get_post_meta($id, '_es_registration_closed', true) === '1'
         || !$deadline || $deadline->getTimestamp() !== $timestamp || time() < $timestamp) {
         return;

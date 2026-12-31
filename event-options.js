@@ -1,8 +1,9 @@
-document.querySelectorAll('[data-fixed-fee]').forEach((option) => {
+document.querySelectorAll('div[data-fixed-fee]').forEach((option) => {
     const checkbox = option.querySelector('input[type="checkbox"]');
     const amount = option.querySelector('[data-fixed-fee-amount]');
     const input = amount.querySelector('input');
     const update = () => {
+        amount.hidden = !checkbox.checked;
         input.disabled = !checkbox.checked;
         input.required = checkbox.checked && !input.readOnly;
     };
@@ -39,3 +40,24 @@ document.querySelectorAll('.es-event-options').forEach((options) => {
         });
     }
 });
+
+document.querySelectorAll('[data-es-registration]').forEach(panel => {
+    const mode = panel.querySelector('select');
+    const options = panel.closest('form').querySelector('.es-event-options');
+    const external = panel.querySelector('[data-es-external]');
+    function update() {
+        const internal = mode.value === 'internal';
+        options.hidden = options.disabled = !internal;
+        panel.querySelectorAll('[data-es-auto]').forEach(el => {
+            el.hidden = !internal;
+            const input = el.querySelector('input');
+            if (input) input.disabled = !internal;
+        });
+        external.hidden = mode.value !== 'external';
+        external.querySelectorAll('input').forEach(input => input.disabled = external.hidden);
+        external.querySelector('input[type=url]').required = !external.hidden;
+    }
+    mode.addEventListener('change', update);
+    update();
+});
+

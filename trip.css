@@ -226,3 +226,12 @@ body.single-eventshare_trip .wp-block-post-content:has(.es-trip-banner) { margin
 @media (pointer: coarse) {
     .es-meeting-actions .es-button { display: inline-flex; align-items: center; min-height: 2.75rem; box-sizing: border-box; }
 }
+
+.es-trip .es-description { min-width: 0; overflow-wrap: anywhere; color: var(--es-ink); line-height: 1.5; }
+.es-trip .es-description h2 { margin: 0 0 .75rem; }
+.es-trip .es-description p { color: inherit; margin: 0 0 .65em; line-height: inherit; }
+.es-trip .es-description p:last-child { margin-bottom: 0; }
+.es-trip .es-description a { overflow-wrap: anywhere; white-space: normal; max-width: 100%; box-sizing: border-box; }
+.es-trip .es-description .es-button { margin: .25em .25em .25em 0; }
+.es-trip .es-description .es-ticket .es-button {padding:.72rem 1.15rem;font-size:1rem;margin-top:.6rem}
+.es-trip .es-description u {text-underline-offset:.16em}

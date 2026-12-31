@@ -59,3 +59,9 @@ body:has(#es-proposer) main .wp-block-post-title { font-size: clamp(1.5rem, 3vw,
 .es-meeting-clock button:focus-visible { outline: 2px solid var(--es-accent-ink, #174e42); outline-offset: 2px; }
 
 [data-fixed-fee]:not(:has(input[type="checkbox"]:checked)) > [data-fixed-fee-amount] { display: none; }
+
+.es-proposal [hidden] {display:none!important}
+.es-proposal [data-es-registration], .es-proposal [data-es-external] {display:grid;gap:.65rem;min-width:0}
+.es-proposal .es-format {display:flex;gap:.35rem;flex-wrap:wrap;margin:.5rem 0}
+.es-proposal .es-format button {min-height:42px;min-width:42px;background:var(--es-surface,#f7faf7);color:var(--es-ink,#172f2b);border:1px solid var(--es-line,#c6d3cf);border-radius:8px;padding:.4rem .65rem;font-size:1rem;cursor:pointer}
+.es-proposal .es-format button:hover {text-decoration:underline}

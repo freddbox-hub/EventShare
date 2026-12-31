@@ -85,8 +85,9 @@ function render_guest_booking_option($value) {
 
 function render_event_options($fields, $use_category = false) {
     $carpool = proposal_carpool_enabled($fields);
-    wp_enqueue_script('eventshare-event-options', plugins_url('event-options.js', __FILE__), [], '1.3', true);
+    wp_enqueue_script('eventshare-event-options', plugins_url('event-options.js', __FILE__), [], '1.4', true);
     ?>
+    <?php registration_controls($fields, $use_category); ?>
     <fieldset class="es-event-options"<?php if ($use_category): ?> data-category-default<?php endif; ?>>
         <legend>Options d’inscription</legend>
         <input type="hidden" name="es_mode" value="manual">
@@ -105,10 +106,10 @@ function render_event_options($fields, $use_category = false) {
 
 function proposal_values() {
     $fields = [];
-    foreach (['title', 'category', 'date', 'end_date', 'time', 'place_id', 'description', 'capacity', 'mode', 'guest_booking', 'share_expenses', 'fixed_fee', 'fixed_fee_active', 'fixed_fee_present'] as $name) {
+    foreach (['registration', 'external_url', 'external_label', 'auto_join', 'title', 'category', 'date', 'end_date', 'time', 'place_id', 'description', 'capacity', 'mode', 'guest_booking', 'share_expenses', 'fixed_fee', 'fixed_fee_active', 'fixed_fee_present'] as $name) {
         $value = $_POST['es_' . $name] ?? '';
         $value = is_string($value) ? wp_unslash($value) : '';
-        $fields[$name] = $name === 'description' ? normalize_textarea($value) : sanitize_text_field($value);
+        $fields[$name] = $name === 'description' ? normalize_textarea($value) : ($name === 'external_url' ? trim($value) : sanitize_text_field($value));
     }
     return $fields;
 }
@@ -127,7 +128,7 @@ add_action('template_redirect', function () {
     }
 
     $fields = proposal_values();
-    $errors = [];
+    $errors = array_filter([prepare_registration($fields)]);
     $mode = 'event';
     $carpool = proposal_carpool_enabled($fields);
     $capacity = $carpool || $fields['capacity'] === '' ? 0 : filter_var($fields['capacity'], FILTER_VALIDATE_INT, [
@@ -168,8 +169,9 @@ add_action('template_redirect', function () {
         'post_status' => 'draft',
         'post_author' => get_current_user_id(),
         'post_title' => $fields['title'],
-        'post_content' => esc_html(trim(wp_strip_all_tags($fields['description']))),
+        'post_content' => description_storage($fields['description']),
         'meta_input' => [
+            '_es_registration' => registration_data($fields),
             '_es_validation_defaults' => validation_defaults(),
             '_es_no_carpool' => $carpool ? '0' : '1',
             '_es_guest_booking' => $fields['guest_booking'] === '1' ? '1' : '0',
@@ -205,12 +207,14 @@ add_action('template_redirect', function () {
             if (!in_array($place_status, ['publish', 'pending'], true)) {
                 throw new \RuntimeException();
             }
-            write($wpdb->insert(table('participants'), [
-                'trip_id' => $id,
-                'user_id' => get_current_user_id(),
-                'status' => $place_status === 'publish' ? 'registered' : 'waiting',
-                'queued_at' => current_time('mysql', true),
-            ]));
+            if ($fields['registration'] === 'internal' && ($fields['auto_join'] === '1' || (!isset($_POST['es_registration']) && eventshare_options()['auto_join_default']))) {
+                write($wpdb->insert(table('participants'), [
+                    'trip_id' => $id,
+                    'user_id' => get_current_user_id(),
+                    'status' => $place_status === 'publish' ? 'registered' : 'waiting',
+                    'queued_at' => current_time('mysql', true),
+                ]));
+            }
             if (wp_update_post(['ID' => $id, 'post_status' => 'publish'], true) !== $id) {
                 throw new \RuntimeException();
             }
